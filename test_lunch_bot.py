@@ -69,6 +69,20 @@ def main():
     # 표가 아닌 이미지는 걸러져야 한다 (공지/일일메뉴 이미지가 여기로 새면 안 됨)
     assert L.table_grid(Image.new("RGB", (600, 400), "white"))[0] is None, "표 아닌 이미지가 통과"
 
+    # 밥플러스 게시물 매칭: 2026-11-19(목) 실제 목록 재현
+    from datetime import datetime
+    today = datetime(2026, 11, 19).date()  # main() 은 date 를 넘긴다
+    ms = lambda d, h: datetime(2026, 11, d, h, tzinfo=L.KST).timestamp() * 1000  # noqa: E731
+    posts = [{"title": "11/18(목) 메뉴 ", "published_at": ms(18, 20)},
+             {"title": "11/18(수) 석식메뉴 ", "published_at": ms(18, 16)},
+             {"title": "11/18(수) 중식메뉴 ", "published_at": ms(17, 20)},
+             {"title": "11/12(목) 중식메뉴", "published_at": ms(11, 20)}]
+    got = [p["title"] for p in L.babplus_hits(posts, today)]
+    assert got == ["11/18(목) 메뉴 "], f"날짜 오타 글 대체 매칭 실패: {got}"
+    posts.append({"title": "11/19 중식메뉴", "published_at": ms(18, 20)})
+    got = [p["title"] for p in L.babplus_hits(posts, today)]
+    assert got == ["11/19 중식메뉴"], f"제목 날짜가 맞는 글이 우선이어야 함: {got}"
+
     print("OK — 격자 6열 검출 / 요일별 열 선택 / 석식 포함·제외 / 칠해진 띠 / 비표 배제")
 
 
