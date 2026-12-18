@@ -601,7 +601,7 @@ def main():
     if not DRY_RUN and already_sent():
         print("[*] 오늘 메뉴 이미 전송됨 → 재시도 생략")
         return
-    # 주말이면 전송 생략. 예약 실행은 val.town cron이 평일만 트리거하지만,
+    # 주말이면 전송 생략. 예약 실행은 cron-job.org가 평일만 트리거하지만,
     # Actions 탭의 수동 Run workflow 는 그 스케줄을 타지 않으므로 여기서도 막는다.
     if today.weekday() > 4:
         print(f"[*] 오늘은 주말({'월화수목금토일'[today.weekday()]}요일) → 전송 생략")
