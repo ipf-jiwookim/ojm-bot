@@ -534,6 +534,21 @@ def already_sent():
     return bool(marker and os.path.exists(marker))
 
 
+def babplus_hits(items, today):
+    """오늘 게시물 후보. 제목 날짜(M/D)가 우선이고, 없으면 요일 괄호 + 최근 게시로 대체."""
+    date_re = re.compile(rf"(?<!\d)0*{today.month}\s*[/／]\s*0*{today.day}(?!\d)")
+    hits = [it for it in items if date_re.search(it.get("title") or "")]
+    if hits:
+        return hits
+    # 2026-11-19: 목요일 글 제목이 '11/18(목) 메뉴'로 날짜만 틀려 통째로 놓쳤다.
+    # 요일 괄호가 오늘과 같고 최근 3일 안에 게시된 글을 받는다(월요일 글이 금요일 밤에
+    # 올라와도 잡히게 3일. 지난주 같은 요일 글은 7일 전이라 걸리지 않는다).
+    wd = re.compile(rf"\(\s*{'월화수목금토일'[today.weekday()]}\s*\)")
+    since = today - timedelta(days=3)
+    return [it for it in items if wd.search(it.get("title") or "")
+            and datetime.fromtimestamp((it.get("published_at") or 0) / 1000, KST).date() >= since]
+
+
 def fetch_babplus(today, label):
     """(이미지 bytes, None) 또는 (None, 안내문). 오늘 중식 메뉴판 1장."""
     md = f"{today.month}/{today.day}"
@@ -543,9 +558,8 @@ def fetch_babplus(today, label):
     # 박혀 있으므로 날짜만 잡고, 중식/석식 구분은 이미지 판독(뱃지/색/OCR)에 맡긴다.
     #   - '/' 앞뒤 공백·전각(／)·앞자리 0 허용:  '7 / 8', '07/08', '7/8'
     #   - 숫자 경계로 오매칭 방지:  '6/2'가 '6/26'에, '7/8'이 '7/80'에 붙지 않게
-    date_re = re.compile(rf"(?<!\d)0*{today.month}\s*[/／]\s*0*{today.day}(?!\d)")
     items = json.loads(http_get(API, KAKAO_HEADERS)).get("items", [])
-    hits = [it for it in items if date_re.search(it.get("title") or "")]
+    hits = babplus_hits(items, today)
     chan = f"<https://pf.kakao.com/{KAKAO_CH}/posts|밥플러스 채널>"
     if not hits:
         return None, f"🍱 밥플러스 — 오늘({label}) 중식 메뉴가 아직 등록되지 않았어요. {chan}"
