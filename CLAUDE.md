@@ -25,13 +25,13 @@ gh cache delete <id>
 
 ## 스케줄은 이 레포에 없다
 
-GitHub cron은 누락이 잦아 제거했다. 외부 스케줄러(**val.town**)가 평일 10:30 KST에
-`workflow_dispatch`로 트리거한다. 워크플로 파일을 고쳐도 실행 시각은 안 바뀐다.
-공휴일 차단은 val.town과 봇 양쪽에 있고, 주말 차단은 봇에만 있다(수동 실행 대비).
+GitHub cron은 누락이 잦아 제거했다. 외부 스케줄러(**cron-job.org**)가 평일 9:30 KST(Asia/Seoul)에
+`workflow_dispatch` API(`POST .../actions/workflows/302546537/dispatches`, 본문 `{"ref":"main"}`)를 호출한다.
+워크플로 파일을 고쳐도 실행 시각은 안 바뀐다. 시각을 바꾸려면 cron-job.org 콘솔에서 고친다.
+공휴일과 주말 차단은 모두 봇에만 있다(cron-job.org는 평일만 트리거하고 공휴일은 모른다).
 
-val.town 스크립트는 아직 옛 레포 경로(`repos/ipf-jiwookim/babplus-lunch-bot/...`)를 호출한다.
-GitHub 리네임 리다이렉트로 정상 동작하는 것을 확인했으므로(2026-08-13 실전 전송)
-**그대로 둔다.** 굳이 건드리지 말 것. 누가 옛 이름으로 레포를 새로 만들면 그때 깨진다.
+호출에 쓰는 토큰은 이 레포 하나에 Actions 쓰기 권한만 준 전용 토큰이다. 만료되면 크론이 401로 실패한다.
+val.town은 2027-01-10 서비스 종료 예정이라 2026-12-18에 cron-job.org로 옮겼다. 종료일까지는 val.town의 10:30 트리거가 예비로 남아 있고, 전송 마커 덕에 중복 발송은 없다.
 
 ## 사랑해밥상 요일 판별을 뒤집지 말 것
 
