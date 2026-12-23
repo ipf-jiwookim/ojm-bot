@@ -1,7 +1,7 @@
 name: 오늘 점심 모묵지 알림
 
 on:
-  # 예약 실행은 외부 스케줄러(cron-job.org)가 평일 9:30 KST에 workflow_dispatch로 트리거.
+  # 예약 실행은 외부 스케줄러(cron-job.org)가 평일 9:30, 10:30(only=밥짓는부엌) KST에 workflow_dispatch로 트리거.
   # (GitHub schedule cron은 누락이 잦아 제거함)
   workflow_dispatch:
     inputs:
@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
       only:
-        description: "이 식당만 전송 (비우면 전체)"
+        description: "이 식당만 전송 (비우면 밥플러스+사랑해밥상)"
         type: choice
         default: ""
         options: ["", "밥플러스", "사랑해밥상", "밥짓는부엌"]
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   notify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20  # 접속 장애 재시도가 최대 11분쯤 걸린다
     steps:
       - uses: actions/checkout@v4
 
@@ -45,7 +45,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .sent_marker
-          key: lunch-sent-${{ steps.d.outputs.today }}
+          # 밥짓는부엌은 따로 나가므로 마커도 따로 둔다 (같이 쓰면 10:30 실행이 스킵된다)
+          key: lunch-sent-${{ inputs.only == '밥짓는부엌' && 'babjit-' || '' }}${{ steps.d.outputs.today }}
 
       - name: Run lunch bot
         env:

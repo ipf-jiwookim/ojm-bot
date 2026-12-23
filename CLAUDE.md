@@ -15,7 +15,8 @@ python3 test_lunch_bot.py        # 격자 검출·요일 열 선택 자체 점�
 
 ## 같은 날 재전송하려면 캐시 마커를 지워야 한다
 
-두 번째 실행은 GitHub Actions 캐시 마커(`lunch-sent-YYYY-MM-DD`)에 걸려 조용히 스킵된다.
+두 번째 실행은 GitHub Actions 캐시 마커(`lunch-sent-YYYY-MM-DD`, 밥짓는부엌은
+`lunch-sent-babjit-YYYY-MM-DD`)에 걸려 조용히 스킵된다. 메뉴를 하나도 못 보낸 실행은 마커를 안 남긴다.
 "코드를 고쳤는데 실행해도 아무 일이 없다"면 대개 이것이다.
 
 ```bash
@@ -25,13 +26,17 @@ gh cache delete <id>
 
 ## 스케줄은 이 레포에 없다
 
-GitHub cron은 누락이 잦아 제거했다. 외부 스케줄러(**cron-job.org**)가 평일 9:30 KST(Asia/Seoul)에
-`workflow_dispatch` API(`POST .../actions/workflows/302546537/dispatches`, 본문 `{"ref":"main"}`)를 호출한다.
+GitHub cron은 누락이 잦아 제거했다. 외부 스케줄러(**cron-job.org**)가 평일 두 번(Asia/Seoul)
+`workflow_dispatch` API(`POST .../actions/workflows/302546537/dispatches`)를 호출한다.
+
+- 9:30 밥플러스 + 사랑해밥상: 본문 `{"ref":"main"}`
+- 10:30 밥짓는부엌: 본문 `{"ref":"main","inputs":{"only":"밥짓는부엌"}}`
+
 워크플로 파일을 고쳐도 실행 시각은 안 바뀐다. 시각을 바꾸려면 cron-job.org 콘솔에서 고친다.
 공휴일과 주말 차단은 모두 봇에만 있다(cron-job.org는 평일만 트리거하고 공휴일은 모른다).
 
 호출에 쓰는 토큰은 이 레포 하나에 Actions 쓰기 권한만 준 전용 토큰이다. 만료되면 크론이 401로 실패한다.
-val.town은 2027-01-10 서비스 종료 예정이라 2026-12-18에 cron-job.org로 옮겼다. 종료일까지는 val.town의 10:30 트리거가 예비로 남아 있고, 전송 마커 덕에 중복 발송은 없다.
+val.town은 2027-01-10 서비스 종료 예정이라 2026-12-18에 cron-job.org로 옮겼다. val.town 트리거도 아직 남아 있는 것으로 보인다(2026-12-21부터 9:30에 두 번씩 실행됨). 전송 마커 덕에 중복 발송은 없다.
 
 ## 사랑해밥상 요일 판별을 뒤집지 말 것
 
