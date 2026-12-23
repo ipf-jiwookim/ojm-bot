@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 마곡 인근 식당 3곳의 "오늘 점심 메뉴" 이미지를 슬랙 채널 한 메시지로 전송한다.
-(헤더 코멘트 1줄 + 식당별 이미지 카드 최대 3장을 한 번에 업로드)
+(9:30 밥플러스·사랑해밥상을 합친 이미지 1장, 10:30 ONLY=밥짓는부엌 1장)
 
   1) 밥플러스 마곡디어반 (카카오 채널)  — 날짜 매칭 후 중식 메뉴판을 이미지 판독으로 선별
   2) 사랑해밥상 마곡      (카카오 채널)  — 주간 식단표에서 오늘 요일 칸만 잘라냄
@@ -19,6 +19,7 @@
   SLACK_BOT_TOKEN    (필수) xoxb- 봇 토큰 (files:write, chat:write)
   SLACK_CHANNEL_ID   (필수) 전송할 채널 ID (예: C0BDDENKY3B)
   CHANNEL_ID         (선택) 밥플러스 카카오 채널 ID, 기본 _HGxjan
+  ONLY               (선택) 이 식당만 전송. 비우면 밥짓는부엌을 뺀 나머지
   DRY_RUN            (선택) 1이면 슬랙 전송 없이 ./dryrun/ 에 카드 이미지만 저장
 """
 import io
@@ -377,8 +378,10 @@ def table_grid(im):
     # 왼쪽 바깥 테두리는 세지 않는다(라벨열 왼쪽 경계는 crop 때 x=0을 쓰므로 불필요).
     # 고정 3px였는데 2026-08-31자 표(1135px 폭)는 테두리가 정확히 x=3이라 살아남아
     # 세로선이 7개가 됐고 표 판정에 실패했다. 폭 대비 2%면 라벨열선(최소 9%)과 안 겹친다.
+    # 농도 기준이 .85이던 때는 라벨열선이 .84로 옅은 표(11-16~11-30, 12-21자)를 놓쳤다.
+    # .75면 과거 표 44장이 전부 6개로 잡히고, 표가 아닌 8장은 여전히 걸러진다.
     v = [x for x in _grid_lines(range(w), list(range(int(h * .15), int(h * .55), 2)),
-                                lambda x, y: px[x, y], .85) if x >= w * .02]
+                                lambda x, y: px[x, y], .75) if x >= w * .02]
     if len(v) != 6:
         return None, None
     # 표 오른쪽 아래 로고의 흰 박스가 폭의 ~15%를 가린다. .93이던 때는 로고가 남색 행까지
@@ -605,6 +608,35 @@ SOURCES = (
 # 합친 이미지의 줄 배치. 세로형 둘은 나란히, 밥짓는부엌(가로형 2단 메뉴판)은 한 줄 통째로
 # — 절반 폭에 넣으면 글씨가 읽을 수 없게 작아진다(내용 배율 0.23배 → 한 줄을 다 주면 0.68배).
 SHEET_ROWS = (("밥플러스", "사랑해밥상"), ("밥짓는부엌",))
+# 당일 9:41~10:08에야 글이 올라와 9:30 발송에 못 싣는 곳. 10:30에 ONLY 로 따로 보낸다.
+LATE_SOURCES = ("밥짓는부엌",)
+
+
+def collect(sources, today, label, rounds=3, wait=120):
+    """{식당명: 카드}, [안내문]. 예외(접속 장애)가 난 곳만 wait초 뒤 다시 시도한다.
+    2026-12-22 카카오 접속이 2분 넘게 끊겨 http_get 의 재시도만으로는 두 곳을 다 놓쳤다."""
+    cards, notes = {}, []
+    for left in range(rounds - 1, -1, -1):
+        failed = []
+        for src in sources:
+            name, _filename, color, fetch = src
+            try:
+                raw, note = fetch(today, label)
+            except Exception as e:  # noqa: BLE001
+                print(f"[!] {name} 수집 실패(남은 재시도 {left}회): {e}")
+                if left:
+                    failed.append(src)
+                    continue
+                raw, note = None, f"⚠️ {name} — 메뉴를 가져오지 못했어요 ({e})"
+            if raw:
+                cards[name] = make_card(raw, f"{name} · {label}", color)
+            else:
+                notes.append(note)
+        if not failed:
+            break
+        sources = failed
+        time.sleep(wait)
+    return cards, notes
 
 
 def main():
@@ -629,28 +661,17 @@ def main():
     print(f"[*] 오늘(KST): {today:%Y-%m-%d} ({label})")
 
     # 한 곳이 죽어도 나머지는 보낸다. 실패는 코멘트에 안내 한 줄로만 남긴다.
-    cards, notes = {}, []
-    # ONLY 가 있으면 그 식당만 보낸다. 한 곳만 실패한 날 그 한 곳을 따로 복구 전송하는 용도
-    # (전체 재실행은 나머지 두 곳을 중복 전송한다).
+    # ONLY 가 있으면 그 식당만, 없으면 LATE_SOURCES 를 뺀 나머지를 보낸다.
+    # 밥짓는부엌의 10:30 발송과, 한 곳만 실패한 날의 복구 전송이 ONLY 를 쓴다.
     only = os.environ.get("ONLY", "").strip()
-    for name, _filename, color, fetch in SOURCES:
-        if only and name != only:
-            continue
-        try:
-            raw, note = fetch(today.date(), label)
-        except Exception as e:  # noqa: BLE001
-            print(f"[!] {name} 수집 실패: {e}")
-            raw, note = None, f"⚠️ {name} — 메뉴를 가져오지 못했어요 ({e})"
-        if raw:
-            cards[name] = make_card(raw, f"{name} · {label}", color)
-        else:
-            notes.append(note)
+    cards, notes = collect([s for s in SOURCES if (s[0] == only if only else s[0] not in LATE_SOURCES)],
+                           today.date(), label)
 
-    comment = "\n".join([f"🍽️ 오늘의 점심 — {label}"] + notes)
+    # 하루 두 번 나가므로 알림 미리보기에서 중복으로 보이지 않게 머리말을 구분한다.
+    comment = "\n".join([f"🍽️ {only or '오늘의 점심'} — {label}"] + notes)
     if not cards:
         print("[*] 보낼 이미지 없음 → 안내 메시지만 전송")
-        post_text(comment)
-        mark_sent(today)
+        post_text(comment)     # 마커는 남기지 않는다. 다시 실행하면 바로 복구되게.
         return
 
     sheet = make_sheet([r for r in ([cards[n] for n in row if n in cards] for row in SHEET_ROWS) if r])

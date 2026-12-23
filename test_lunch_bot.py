@@ -83,7 +83,30 @@ def main():
     got = [p["title"] for p in L.babplus_hits(posts, today)]
     assert got == ["11/19 중식메뉴"], f"제목 날짜가 맞는 글이 우선이어야 함: {got}"
 
-    print("OK — 격자 6열 검출 / 요일별 열 선택 / 석식 포함·제외 / 칠해진 띠 / 비표 배제")
+    # 옅은 라벨열선: 2026-12-21자 표는 세로선 농도가 .84라 .85 기준에서 표 판정에 실패했다
+    faint = fake_table(dinner_split=False)
+    top, bot = int(IMG_H * .15), int(IMG_H * .55)
+    ImageDraw.Draw(faint).rectangle([LABEL_W - 2, top, LABEL_W + 2, top + round((bot - top) * .18)],
+                                    fill="white")
+    assert L.table_grid(faint)[0] is not None, "옅은 라벨열선 표 격자 검출 실패"
+
+    # 접속 장애: 예외가 난 곳만 다시 시도하고, 끝내 안 되면 안내문 1줄만 남긴다
+    calls = []
+    def src(name, fail_times):
+        def fetch(_today, _label):
+            calls.append(name)
+            if calls.count(name) <= fail_times:
+                raise OSError("timed out")
+            return b"x", None
+        return (name, "", "red", fetch)
+    make_card, L.make_card = L.make_card, lambda raw, *_: raw
+    cards, notes = L.collect([src("정상", 0), src("일시장애", 1), src("장애", 9)], today, "", wait=0)
+    L.make_card = make_card
+    assert list(cards) == ["정상", "일시장애"], f"재시도 복구 실패: {list(cards)}"
+    assert len(notes) == 1 and "장애" in notes[0], f"안내문이 1줄이어야 함: {notes}"
+    assert [calls.count(n) for n in ("정상", "일시장애", "장애")] == [1, 2, 3], calls
+
+    print("OK — 격자 6열 검출 / 요일별 열 선택 / 석식 포함·제외 / 칠해진 띠 / 비표 배제 / 접속 장애 재시도")
 
 
 if __name__ == "__main__":
