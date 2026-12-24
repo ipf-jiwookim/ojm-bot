@@ -518,7 +518,9 @@ def fetch_babjit(today, label):
             return None, f"🍚 밥짓는부엌 — 네이버 소식을 읽지 못했어요. {link}"
         return None, f"🍚 밥짓는부엌 — 오늘({label}) 메뉴가 아직 안 올라왔어요. {link}"
     print(f"[*] 밥짓는부엌 '{(feed.get('title') or '').strip()}' ({stamp}, 같은 날 {len(same_day)}건)")
-    return http_get(feed["thumbnail"]["url"] + "?type=w1500", NAVER_HEADERS, binary=True), None
+    # 동영상 글(2026-12-24)의 썸네일은 video-phinf 라 크기 옵션을 붙이면 404가 난다.
+    size = "" if feed["thumbnail"].get("isVideo") else "?type=w1500"
+    return http_get(feed["thumbnail"]["url"] + size, NAVER_HEADERS, binary=True), None
 
 
 def mark_sent(today):
