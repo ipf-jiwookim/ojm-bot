@@ -6,6 +6,7 @@
 실제 표를 축약해 흉내낸 이미지를 만들어 넣는다. 격자선 검출과 요일 열 선택이
 망가지면(테두리를 선으로 오인, 열 순서 밀림, 석식 판정 반전) 여기서 걸린다.
 """
+import json
 import os
 from PIL import Image, ImageDraw
 
@@ -106,7 +107,17 @@ def main():
     assert len(notes) == 1 and "장애" in notes[0], f"안내문이 1줄이어야 함: {notes}"
     assert [calls.count(n) for n in ("정상", "일시장애", "장애")] == [1, 2, 3], calls
 
-    print("OK — 격자 6열 검출 / 요일별 열 선택 / 석식 포함·제외 / 칠해진 띠 / 비표 배제 / 접속 장애 재시도")
+    # 밥짓는부엌: 동영상 글이면 썸네일 주소에 크기 옵션을 붙이지 않는다(붙이면 404)
+    http_get = L.http_get
+    for is_video, want in ((True, "http://t/a.jpg"), (False, "http://t/a.jpg?type=w1500")):
+        state = {"Feed:1": {"createdString": "20261119", "feedId": 1, "title": "",
+                            "thumbnail": {"url": "http://t/a.jpg", "isVideo": is_video}}}
+        L.http_get = lambda url, *_, **__: (  # noqa: B023
+            "__APOLLO_STATE__ = " + json.dumps(state) if url == L.BABJIT_FEED else url)
+        assert L.fetch_babjit(today, "") == (want, None), f"썸네일 주소 오류 (isVideo={is_video})"
+    L.http_get = http_get
+
+    print("OK — 격자 6열 검출 / 요일별 열 선택 / 석식 포함·제외 / 칠해진 띠 / 비표 배제 / 접속 장애 재시도 / 동영상 글")
 
 
 if __name__ == "__main__":
