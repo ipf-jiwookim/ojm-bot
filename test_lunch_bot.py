@@ -8,6 +8,9 @@
 """
 import json
 import os
+import tempfile
+from datetime import datetime
+
 from PIL import Image, ImageDraw
 
 os.environ["DRY_RUN"] = "1"
@@ -91,21 +94,26 @@ def main():
                                     fill="white")
     assert L.table_grid(faint)[0] is not None, "옅은 라벨열선 표 격자 검출 실패"
 
-    # 접속 장애: 예외가 난 곳만 다시 시도하고, 끝내 안 되면 안내문 1줄만 남긴다
-    calls = []
-    def src(name, fail_times):
-        def fetch(_today, _label):
-            calls.append(name)
-            if calls.count(name) <= fail_times:
-                raise OSError("timed out")
-            return b"x", None
-        return (name, "", "red", fetch)
-    make_card, L.make_card = L.make_card, lambda raw, *_: raw
-    cards, notes = L.collect([src("정상", 0), src("일시장애", 1), src("장애", 9)], today, "", wait=0)
-    L.make_card = make_card
-    assert list(cards) == ["정상", "일시장애"], f"재시도 복구 실패: {list(cards)}"
-    assert len(notes) == 1 and "장애" in notes[0], f"안내문이 1줄이어야 함: {notes}"
-    assert [calls.count(n) for n in ("정상", "일시장애", "장애")] == [1, 2, 3], calls
+    # 접속 장애: 새 러너에 넘길 때는 아무것도 안 보내고, 마지막 시도는 가져온 것과 안내문을 보낸다
+    def boom(*_):
+        raise OSError("timed out")
+    saved = {n: getattr(L, n) for n in ("SOURCES", "make_card", "make_sheet", "upload_images",
+                                        "mark_sent", "already_sent", "datetime", "DRY_RUN")}
+    sent = []
+    L.SOURCES = (("밥플러스", "", "red", lambda *_: (b"x", None)), ("사랑해밥상", "", "red", boom))
+    L.make_card, L.make_sheet = lambda raw, *_: raw, lambda rows: b"x"
+    L.upload_images = lambda _cards, comment: sent.append(comment)
+    L.mark_sent, L.already_sent, L.DRY_RUN = lambda _t: None, lambda: False, True
+    L.datetime = type("평일", (), {"now": staticmethod(lambda tz: datetime(2026, 12, 31, 9, 30, tzinfo=tz))})
+    with tempfile.NamedTemporaryFile("r") as out:
+        os.environ.update(GITHUB_OUTPUT=out.name, LAST_TRY="false", ONLY="")
+        L.main()
+        assert not sent and out.read() == "retry=true\n", f"새 러너로 넘기지 않음: {sent}"
+        os.environ["LAST_TRY"] = "true"
+        L.main()
+        assert len(sent) == 1 and "사랑해밥상" in sent[0] and out.read() == "", f"마지막 시도 전송 오류: {sent}"
+    for n, v in saved.items():
+        setattr(L, n, v)
 
     # 밥짓는부엌: 동영상 글이면 썸네일 주소에 크기 옵션을 붙이지 않는다(붙이면 404)
     http_get = L.http_get

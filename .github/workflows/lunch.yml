@@ -22,8 +22,10 @@ concurrency:
 jobs:
   notify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20  # 접속 장애 재시도가 최대 11분쯤 걸린다
-    steps:
+    timeout-minutes: 10
+    outputs: &outputs
+      retry: ${{ steps.bot.outputs.retry }}
+    steps: &steps
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -49,10 +51,28 @@ jobs:
           key: lunch-sent-${{ inputs.only == '밥짓는부엌' && 'babjit-' || '' }}${{ steps.d.outputs.today }}
 
       - name: Run lunch bot
+        id: bot
         env:
+          LAST_TRY: ${{ github.job == 'retry2' }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
           SENT_MARKER: .sent_marker
           DRY_RUN: ${{ inputs.dry_run }}
           ONLY: ${{ inputs.only }}
         run: python lunch_bot.py
+
+  # 접속 장애는 러너를 바꿔야 풀린다(2026-12-31). job 마다 새 러너를 받으므로 같은 단계를 다시 돈다.
+  retry1:
+    needs: notify
+    if: needs.notify.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs: *outputs
+    steps: *steps
+
+  retry2:
+    needs: retry1
+    if: needs.retry1.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps: *steps
