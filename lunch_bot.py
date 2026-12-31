@@ -20,6 +20,7 @@
   SLACK_CHANNEL_ID   (필수) 전송할 채널 ID (예: C0BDDENKY3B)
   CHANNEL_ID         (선택) 밥플러스 카카오 채널 ID, 기본 _HGxjan
   ONLY               (선택) 이 식당만 전송. 비우면 밥짓는부엌을 뺀 나머지
+  LAST_TRY           (선택) false면 접속 장애 때 전송하지 않고 다음 러너에 넘김
   DRY_RUN            (선택) 1이면 슬랙 전송 없이 ./dryrun/ 에 카드 이미지만 저장
 """
 import io
@@ -614,31 +615,21 @@ SHEET_ROWS = (("밥플러스", "사랑해밥상"), ("밥짓는부엌",))
 LATE_SOURCES = ("밥짓는부엌",)
 
 
-def collect(sources, today, label, rounds=3, wait=120):
-    """{식당명: 카드}, [안내문]. 예외(접속 장애)가 난 곳만 wait초 뒤 다시 시도한다.
-    2026-12-22 카카오 접속이 2분 넘게 끊겨 http_get 의 재시도만으로는 두 곳을 다 놓쳤다."""
-    cards, notes = {}, []
-    for left in range(rounds - 1, -1, -1):
-        failed = []
-        for src in sources:
-            name, _filename, color, fetch = src
-            try:
-                raw, note = fetch(today, label)
-            except Exception as e:  # noqa: BLE001
-                print(f"[!] {name} 수집 실패(남은 재시도 {left}회): {e}")
-                if left:
-                    failed.append(src)
-                    continue
-                raw, note = None, f"⚠️ {name} — 메뉴를 가져오지 못했어요 ({e})"
-            if raw:
-                cards[name] = make_card(raw, f"{name} · {label}", color)
-            else:
-                notes.append(note)
-        if not failed:
-            break
-        sources = failed
-        time.sleep(wait)
-    return cards, notes
+def collect(sources, today, label):
+    """{식당명: 카드}, [안내문], 접속 장애(예외)가 난 곳이 있었는지."""
+    cards, notes, failed = {}, [], False
+    for name, _filename, color, fetch in sources:
+        try:
+            raw, note = fetch(today, label)
+        except Exception as e:  # noqa: BLE001
+            print(f"[!] {name} 수집 실패: {e}")
+            failed = True
+            raw, note = None, f"⚠️ {name} — 메뉴를 가져오지 못했어요 ({e})"
+        if raw:
+            cards[name] = make_card(raw, f"{name} · {label}", color)
+        else:
+            notes.append(note)
+    return cards, notes, failed
 
 
 def main():
@@ -666,8 +657,15 @@ def main():
     # ONLY 가 있으면 그 식당만, 없으면 LATE_SOURCES 를 뺀 나머지를 보낸다.
     # 밥짓는부엌의 10:30 발송과, 한 곳만 실패한 날의 복구 전송이 ONLY 를 쓴다.
     only = os.environ.get("ONLY", "").strip()
-    cards, notes = collect([s for s in SOURCES if (s[0] == only if only else s[0] not in LATE_SOURCES)],
-                           today.date(), label)
+    cards, notes, failed = collect([s for s in SOURCES if (s[0] == only if only else s[0] not in LATE_SOURCES)],
+                                   today.date(), label)
+    # 2026-12-31 같은 러너에서 11분을 재시도해도 카카오에 못 붙었는데 새 러너는 바로 붙었다.
+    # 그래서 여기서 기다리지 않고 새 러너(lunch.yml 의 다음 job)에 넘긴다.
+    if failed and os.environ.get("LAST_TRY") == "false":
+        print("[*] 접속 장애 → 전송하지 않고 새 러너에서 다시 시도")
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write("retry=true\n")
+        return
 
     # 하루 두 번 나가므로 알림 미리보기에서 중복으로 보이지 않게 머리말을 구분한다.
     comment = "\n".join([f"🍽️ {only or '오늘의 점심'} — {label}"] + notes)
